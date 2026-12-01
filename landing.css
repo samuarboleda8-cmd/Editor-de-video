@@ -830,7 +830,7 @@ section { position: relative; z-index: 1; }
 
 .opiniones-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.4rem;
   max-width: 1160px;
   margin: 0 auto;
@@ -906,6 +906,7 @@ section { position: relative; z-index: 1; }
   width: 100%; height: 100%;
   object-fit: cover;
 }
+.opinion-card { min-width: 0; }
 .author-info { min-width: 0; flex: 1; }
 .author strong { display: block; font-family: var(--font-title); font-weight: 700; font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .author small { display: block; color: var(--muted); font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1072,7 +1073,7 @@ footer {
 
 /* ===== RESPONSIVE ===== */
 @media (max-width: 1000px) {
-  .opiniones-grid { grid-template-columns: repeat(2, 1fr); }
+  .opiniones-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .opinion-card:nth-child(n) { transition-delay: 0s; }
 }
 
@@ -1098,7 +1099,13 @@ footer {
   .proyectos-grid { --gap: 12px; }
   .grid-wide .proyecto-card { width: 100%; }
   #trabajos, #opiniones, #sobre-mi { padding: 5rem 1.25rem; }
-  .opiniones-grid { grid-template-columns: 1fr; }
+  .opiniones-grid { grid-template-columns: minmax(0, 1fr); }
+  .opinion-card { padding: 1.6rem 1.3rem 1.4rem; }
+  .opinion-card::before { font-size: 4rem; right: 1rem; }
+  .author { gap: .7rem; }
+  .author small { white-space: normal; line-height: 1.35; }
+  .channel-link { padding: .4rem .6rem; font-size: .72rem; }
+  .channel-link .ext { display: none; }
   footer { flex-direction: column; text-align: center; }
   .footer-links { justify-content: center; flex-wrap: wrap; gap: 1.2rem; }
 }
