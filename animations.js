@@ -6,7 +6,15 @@
     try { fn(); } catch (err) { console.warn('[init] ' + name + ' falló:', err); }
   }
 
-  var PLAY_SVG = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+  // Texto traducido (i18n.js). Si no cargó, se usa el español.
+  var ES_FALLBACK = { 'work.soon': 'Próximamente', 'sound.off': 'Toca para sonido', 'sound.on': 'Sonido activado',
+    'sound.offAria': 'Activar sonido', 'sound.onAria': 'Silenciar', 'rev.newTab': '(se abre en otra pestaña)' };
+  function T(key) {
+    try { if (window.I18N) return window.I18N.t(key); } catch (e) {}
+    return ES_FALLBACK[key] || key;
+  }
+
+  var PLAY_SVG ='<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
   var isTouch = window.matchMedia('(hover: none)').matches;
 
   /* ===== LOADER ===== */
@@ -125,7 +133,7 @@
           '<div class="ph">' +
             '<div class="ph-icon">' + PLAY_SVG + '</div>' +
             '<div class="ph-title"></div>' +
-            '<div class="ph-note">Próximamente</div>' +
+            '<div class="ph-note" data-i18n="work.soon">' + T('work.soon') + '</div>' +
           '</div>';
         card.querySelector('.ph-title').textContent = title;
         return;
@@ -150,16 +158,35 @@
           return;
         }
 
-        var frame = document.createElement('iframe');
-        frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-        frame.src = embed.url;
-        frame.title = title || 'Video';
-        frame.loading = 'lazy';
-        frame.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write');
-        frame.setAttribute('allowfullscreen', '');
-        frame.setAttribute('scrolling', 'no');
-        frame.setAttribute('frameborder', '0');
-        card.appendChild(frame);
+        // YouTube: empieza pausado mostrando su miniatura. Al hacer clic se
+        // carga el reproductor ahí mismo, con sonido y en bucle.
+        if (embed.platform === 'youtube') {
+          var poster = makePoster(title);
+          var img = poster.querySelector('img');
+          img.src = 'https://i.ytimg.com/vi/' + embed.id + '/maxresdefault.jpg';
+          img.onload = function () {
+            // si el video no tiene miniatura HD, YouTube devuelve una imagen gris de 120px
+            if (img.naturalWidth <= 120) img.src = 'https://i.ytimg.com/vi/' + embed.id + '/hqdefault.jpg';
+          };
+          img.onerror = function () { img.onerror = null; img.src = 'https://i.ytimg.com/vi/' + embed.id + '/hqdefault.jpg'; };
+          poster.addEventListener('click', function () {
+            stopOthers(card);
+            card.removeChild(poster);
+            card.appendChild(makeFrame(embed.url, title));
+            card.classList.add('is-playing');
+          });
+          card._restore = function () {
+            var f = card.querySelector('iframe');
+            if (f) card.removeChild(f);
+            if (!card.contains(poster)) card.appendChild(poster);
+            card.classList.remove('is-playing');
+          };
+          card.appendChild(poster);
+          return;
+        }
+
+        // TikTok e Instagram: su propio reproductor, pausado, mostrando el primer cuadro
+        card.appendChild(makeFrame(embed.url, title, true));
         return;
       }
 
@@ -169,16 +196,13 @@
         src = encodeURI(src);
       }
 
-      // --- Archivo de video: se reproduce solo, en silencio y en bucle ---
+      // --- Archivo de video: empieza pausado mostrando su primer cuadro ---
       var video = document.createElement('video');
-      video.muted = true;
       video.loop = true;
-      video.autoplay = true;
       video.playsInline = true;
       video.setAttribute('playsinline', '');
-      video.setAttribute('muted', '');
       video.preload = 'metadata';
-      video.src = src;
+      video.src = src + (src.indexOf('#') === -1 ? '#t=0.1' : ''); // muestra un cuadro en vez de negro
       card.appendChild(video);
       card.classList.add('has-video');
 
@@ -188,67 +212,69 @@
         label.textContent = title;
         card.appendChild(label);
       }
-      var sound = document.createElement('button');
-      sound.className = 'sound-btn';
-      sound.type = 'button';
-      sound.setAttribute('aria-label', 'Activar sonido');
-      sound.innerHTML = MUTED_SVG + '<span>Toca para sonido</span>';
-      card.appendChild(sound);
+      var overlay = document.createElement('span');
+      overlay.className = 'video-play';
+      overlay.innerHTML = '<span class="play-btn">' + PLAY_SVG + '</span>';
+      card.appendChild(overlay);
 
-      // Clic: empieza desde el principio con sonido, en bucle y sin salir de la tarjeta.
-      // Otro clic: vuelve a silencio.
+      // Clic: se reproduce con sonido y en bucle, sin salir de la tarjeta. Otro clic: pausa.
       card.addEventListener('click', function () {
-        if (video.muted) {
-          muteAllExcept(video);
-          video.currentTime = 0;
+        if (video.paused) {
+          stopOthers(card);
           video.muted = false;
-          card.classList.add('is-unmuted');
-          sound.innerHTML = SOUND_SVG + '<span>Sonido activado</span>';
-          sound.setAttribute('aria-label', 'Silenciar');
+          video.play().catch(function () {});
+          card.classList.add('is-playing');
         } else {
-          setMuted(video, true);
+          video.pause();
+          card.classList.remove('is-playing');
         }
-        video.play().catch(function () {});
       });
+      card._restore = function () { video.pause(); card.classList.remove('is-playing'); };
       videoCards.push(card);
     });
 
-    // Solo se reproducen los videos que están en pantalla (ahorra batería y datos)
+    // Si un video sale de la pantalla, se pausa
     if ('IntersectionObserver' in window) {
       var io = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
-          var v = entry.target.querySelector('video');
-          if (!v) return;
-          if (entry.isIntersecting) v.play().catch(function () {});
-          else { v.pause(); if (!v.muted) setMuted(v, true); }
+          if (!entry.isIntersecting && entry.target._restore) entry.target._restore();
         });
-      }, { threshold: 0.15 });
+      }, { threshold: 0 });
       videoCards.forEach(function (c) { io.observe(c); });
-    } else {
-      videoCards.forEach(function (c) { c.querySelector('video').play().catch(function () {}); });
     }
+  }
+
+  /* Miniatura con botón de play (YouTube) */
+  function makePoster(title) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'yt-fallback video-poster';
+    b.setAttribute('aria-label', (title ? title + ' · ' : '') + 'Play');
+    b.innerHTML = '<img alt="" loading="lazy"><span class="play-btn">' + PLAY_SVG + '</span>';
+    return b;
+  }
+
+  function makeFrame(url, title, lazy) {
+    var frame = document.createElement('iframe');
+    frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    frame.src = url;
+    frame.title = title || 'Video';
+    if (lazy) frame.loading = 'lazy';
+    frame.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write');
+    frame.setAttribute('allowfullscreen', '');
+    frame.setAttribute('scrolling', 'no');
+    frame.setAttribute('frameborder', '0');
+    return frame;
+  }
+
+  // Solo suena un video a la vez: los demás vuelven a pausa / miniatura
+  function stopOthers(keep) {
+    document.querySelectorAll('.proyecto-card.is-playing').forEach(function (c) {
+      if (c !== keep && c._restore) c._restore();
+    });
   }
 
   var videoCards = [];
-  var MUTED_SVG = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6M17 9l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-  var SOUND_SVG = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-
-  function setMuted(video, muted) {
-    video.muted = muted;
-    var card = video.closest('.proyecto-card');
-    if (!card) return;
-    var btn = card.querySelector('.sound-btn');
-    card.classList.toggle('is-unmuted', !muted);
-    if (btn) {
-      btn.innerHTML = muted ? MUTED_SVG + '<span>Toca para sonido</span>' : SOUND_SVG + '<span>Sonido activado</span>';
-      btn.setAttribute('aria-label', muted ? 'Activar sonido' : 'Silenciar');
-    }
-  }
-  function muteAllExcept(keep) {
-    document.querySelectorAll('.proyecto-card video').forEach(function (v) {
-      if (v !== keep && !v.muted) setMuted(v, true);
-    });
-  }
 
   /* Convierte un enlace de TikTok, Instagram o YouTube en su reproductor */
   function toEmbed(url) {
@@ -256,7 +282,7 @@
     // TikTok: https://www.tiktok.com/@usuario/video/1234567890
     if ((m = url.match(/tiktok\.com\/.*\/video\/(\d+)/i)) || (m = url.match(/tiktok\.com\/(?:embed\/v2|player\/v1)\/(\d+)/i))) {
       return { platform: 'tiktok', url: 'https://www.tiktok.com/player/v1/' + m[1] +
-        '?autoplay=1&loop=1&muted=1&controls=1&progress_bar=1&play_button=1&volume_control=1&fullscreen_button=0&timestamp=0&music_info=0&description=0&rel=0&native_context_menu=0&closed_caption=0' };
+        '?autoplay=0&loop=1&controls=1&progress_bar=1&play_button=1&volume_control=1&fullscreen_button=0&timestamp=0&music_info=0&description=0&rel=0&native_context_menu=0&closed_caption=0' };
     }
     // Instagram: https://www.instagram.com/reel/CODIGO/  (o /p/CODIGO/)
     if ((m = url.match(/instagram\.com\/(?:[^\/]+\/)?(reels?|p|tv)\/([\w-]+)/i))) {
@@ -268,7 +294,7 @@
       var id = m[1];
       var origin = /^https?:/.test(location.protocol) ? '&origin=' + encodeURIComponent(location.origin) : '';
       return { platform: 'youtube', id: id, url: 'https://www.youtube-nocookie.com/embed/' + id +
-        '?autoplay=1&mute=1&loop=1&playlist=' + id + '&playsinline=1&controls=1&rel=0&modestbranding=1' + origin };
+        '?autoplay=1&loop=1&playlist=' + id + '&playsinline=1&controls=1&rel=0&modestbranding=1' + origin };
     }
     return null;
   }
@@ -307,7 +333,7 @@
         });
         moveIndicator(tab);
         // pausar videos de otras pestañas
-        document.querySelectorAll('.tab-panel:not(.is-active) video').forEach(function (v) { v.pause(); });
+        document.querySelectorAll('.tab-panel:not(.is-active) .proyecto-card.is-playing').forEach(function (c) { if (c._restore) c._restore(); });
       });
     });
 
@@ -464,13 +490,33 @@
               /instagram\.com/i.test(href) ? 'instagram' :
               /(twitter|x)\.com/i.test(href) ? 'x' :
               /twitch\.tv/i.test(href) ? 'twitch' : 'link';
-      a.innerHTML = ICONS[p] + '<span>' + a.textContent.trim() + '</span>' + EXT_SVG;
-      a.setAttribute('aria-label', a.textContent.trim() + ' (se abre en otra pestaña)');
+      var labelKey = a.getAttribute('data-i18n');
+      a.removeAttribute('data-i18n');
+      a.innerHTML = ICONS[p] + '<span' + (labelKey ? ' data-i18n="' + labelKey + '"' : '') + '>' + a.textContent.trim() + '</span>' + EXT_SVG;
+    });
+  }
+
+  /* ===== CAMBIO DE IDIOMA (ES / EN) ===== */
+  function initLangChange() {
+    document.addEventListener('langchange', function () {
+      // la frase del hero se vuelve a partir en palabras para su animación
+      var st = document.querySelector('[data-words]');
+      if (st) { st.classList.remove('is-split'); safe(initWords, 'words'); }
+      // aria-label de los botones "Ver canal"
+      document.querySelectorAll('.opinion-card .channel-link').forEach(function (a) {
+        a.setAttribute('aria-label', a.textContent.trim() + ' ' + T('rev.newTab'));
+      });
+      // la línea azul de las pestañas se recoloca
+      window.dispatchEvent(new Event('resize'));
+    });
+    document.querySelectorAll('.opinion-card .channel-link').forEach(function (a) {
+      if (!a.hidden) a.setAttribute('aria-label', a.textContent.trim() + ' ' + T('rev.newTab'));
     });
   }
 
   function boot() {
     safe(initReviews, 'reviews');
+    safe(initLangChange, 'lang');
     safe(initWords, 'words');
     safe(initTilt, 'tilt');
     safe(initMenu, 'menu');
