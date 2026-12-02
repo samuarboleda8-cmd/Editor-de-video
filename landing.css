@@ -723,6 +723,42 @@ section { position: relative; z-index: 1; }
 }
 .yt-fallback .play-btn { position: relative; }
 
+/* Miniatura con play (empieza pausado) */
+.video-poster {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  background: #000;
+  cursor: pointer;
+}
+.video-poster::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(7,13,26,.05), rgba(7,13,26,.35));
+  transition: opacity .35s;
+}
+.video-poster img { transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.video-poster:hover img { transform: scale(1.04); }
+.video-poster:hover::after { opacity: .5; }
+.video-poster .play-btn { z-index: 1; }
+.video-poster:focus-visible { outline: 2px solid var(--blue-light); outline-offset: -2px; }
+
+/* Videos propios: botón de play mientras están pausados */
+.video-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7,13,26,.25);
+  z-index: 3;
+  pointer-events: none;
+  transition: opacity .3s;
+}
+.proyecto-card.is-playing .video-play { opacity: 0; }
+
 /* Botón de sonido en videos propios */
 .sound-btn {
   position: absolute;
